@@ -2,6 +2,7 @@
 GitHub Tools - API interactions
 """
 import os
+import base64
 from github import Github
 from github import Auth
 from typing import List, Dict, Optional
@@ -91,3 +92,50 @@ class GitHubTools:
         except Exception as e:
             logger.error(f"Error creating PR: {e}")
             return None
+    
+    def get_file_content(self, file_path: str, branch: str = "main") -> Optional[str]:
+        """Get content of a file from repository"""
+        try:
+            content = self.repo.get_contents(file_path, ref=branch)
+            decoded = base64.b64decode(content.content).decode('utf-8')
+            return decoded
+        except Exception as e:
+            logger.error(f"Error reading file {file_path}: {e}")
+            return None
+    
+    def update_file(self, file_path: str, content: str, commit_message: str, branch: str = "main") -> bool:
+        """Update a file in the repository"""
+        try:
+            # Get existing file to get SHA
+            existing = self.repo.get_contents(file_path, ref=branch)
+            encoded = base64.b64encode(content.encode('utf-8')).decode('utf-8')
+            
+            self.repo.update_file(
+                path=file_path,
+                message=commit_message,
+                content=encoded,
+                sha=existing.sha,
+                branch=branch
+            )
+            logger.info(f"Updated file: {file_path}")
+            return True
+        except Exception as e:
+            logger.error(f"Error updating file {file_path}: {e}")
+            return False
+    
+    def create_file(self, file_path: str, content: str, commit_message: str, branch: str = "main") -> bool:
+        """Create a new file in the repository"""
+        try:
+            encoded = base64.b64encode(content.encode('utf-8')).decode('utf-8')
+            
+            self.repo.create_file(
+                path=file_path,
+                message=commit_message,
+                content=encoded,
+                branch=branch
+            )
+            logger.info(f"Created file: {file_path}")
+            return True
+        except Exception as e:
+            logger.error(f"Error creating file {file_path}: {e}")
+            return False

@@ -1,0 +1,187 @@
+"""
+Solver Agent - Ollama (Free, Local)
+"""
+import os
+import json
+import logging
+from typing import Dict, Any, Optional
+from .base_agent import BaseAgent
+from ..tools.github_tools import GitHubTools
+
+logger = logging.getLogger(__name__)
+
+try:
+    import ollama
+    OLLAMA_AVAILABLE = True
+except ImportError:
+    OLLAMA_AVAILABLE = False
+    logger.error("Ollama not installed. Run: pip install ollama")
+
+class SolverAgentOllama(BaseAgent):
+    def __init__(self):
+        super().__init__("SolverAgentOllama")
+        self.github = GitHubTools()
+        self.model = "llama3.2:3b"
+        
+        if not OLLAMA_AVAILABLE:
+            logger.error("Ollama not available. Install with: pip install ollama")
+            self.available = False
+            return
+        
+        try:
+            # Test Ollama connection
+            ollama.list()
+            self.available = True
+            logger.info(f"✅ Ollama initialized with model: {self.model}")
+        except Exception as e:
+            self.available = False
+            logger.error(f"❌ Ollama not running. Start Ollama app first. Error: {e}")
+    
+    def generate_solution(self, issue: Dict) -> Dict[str, Any]:
+        """Use Ollama to generate solution"""
+        if not self.available:
+            return {"error": "Ollama not available"}
+        
+        prompt = f"""
+        You are an expert software engineer. Analyze this GitHub issue and provide a solution in JSON format.
+        
+        Issue Title: {issue['title']}
+        Issue Body: {issue['body']}
+        
+        Response format (EXACT JSON - no other text):
+        {{"files_to_modify": ["README.md"], "solution_description": "description", "code_changes": {{"README.md": "new content"}}}}
+        """
+        
+        try:
+            response = ollama.chat(
+                model=self.model,
+                messages=[{'role': 'user', 'content': prompt}],
+                options={'temperature': 0.1}
+            )
+            content = response['message']['content']
+            
+            # Extract JSON
+            start = content.find('{')
+            end = content.rfind('}') + 1
+            if start != -1 and end != 0:
+                solution = json.loads(content[start:end])
+                logger.info("✅ AI solution generated successfully!")
+                return solution
+            else:
+                return {"error": "Could not parse AI response"}
+                
+        except Exception as e:
+            logger.error(f"AI generation failed: {e}")
+            return {"error": str(e)}
+    
+    def create_branch_and_pr(self, issue_number: int, solution: Dict) -> Optional[str]:
+        """Create branch, commit changes, and open PR"""
+        branch_name = f"fix/issue-{issue_number}"
+        
+        # Create branch
+        if not self.github.create_branch(branch_name):
+            logger.error(f"Failed to create branch {branch_name}")
+            return None
+        
+        # Commit changes to branch
+        files_modified = solution.get('code_changes', {})
+        if files_modified:
+            for file_path, new_content in files_modified.items():
+                # Check if file exists
+                existing_content = self.github.get_file_content(file_path, "main")
+                if existing_content:
+                    # Update existing file
+                    self.github.update_file(
+                        file_path=file_path,
+                        content=new_content,
+                        commit_message=f"🤖 AI Fix: Updated {file_path} for issue #{issue_number}",
+                        branch=branch_name
+                    )
+                    logger.info(f"✅ Updated file: {file_path}")
+                else:
+                    # Create new file
+                    self.github.create_file(
+                        file_path=file_path,
+                        content=new_content,
+                        commit_message=f"🤖 AI Fix: Created {file_path} for issue #{issue_number}",
+                        branch=branch_name
+                    )
+                    logger.info(f"✅ Created file: {file_path}")
+        else:
+            # If no code changes, create a dummy commit to have something in branch
+            readme_content = f"# Issue #{issue_number} Fix\n\nSolution: {solution.get('solution_description', 'No description')}"
+            self.github.create_file(
+                file_path=f"ISSUE_{issue_number}_FIX.md",
+                content=readme_content,
+                commit_message=f"🤖 AI Fix: Created fix document for issue #{issue_number}",
+                branch=branch_name
+            )
+            logger.info(f"✅ Created fix document: ISSUE_{issue_number}_FIX.md")
+        
+        # Now create PR
+        pr_body = f"""
+## 🤖 AI Auto-Fix for Issue #{issue_number}
+
+**Solution:** {solution.get('solution_description', 'No description')}
+
+**Files Modified:**
+{chr(10).join(['- ' + f for f in solution.get('files_to_modify', [])])}
+
+This PR was automatically generated by the AI Agent.
+"""
+        
+        pr_url = self.github.create_pull_request(
+            title=f"🤖 Auto-Fix: Issue #{issue_number}",
+            body=pr_body,
+            head=branch_name,
+            base="main"
+        )
+        
+        return pr_url
+    
+    def process(self, issue_number: int) -> Dict[str, Any]:
+        """Main processing method"""
+        self.log(f"Processing issue #{issue_number}")
+        
+        if not self.available:
+            return {"error": "Ollama not available. Please start Ollama app."}
+        
+        issue = self.github.get_issue(issue_number)
+        if not issue:
+            return {"error": f"Issue #{issue_number} not found"}
+        
+        self.github.comment_on_issue(
+            issue_number,
+            f"🤖 **AI Agent**: Processing issue using Ollama AI...\n"
+            f"Analyzing and generating solution."
+        )
+        
+        solution = self.generate_solution(issue)
+        if "error" in solution:
+            self.github.comment_on_issue(
+                issue_number,
+                f"❌ **AI Agent**: Failed to generate solution\n\nError: {solution['error']}"
+            )
+            return solution
+        
+        pr_url = self.create_branch_and_pr(issue_number, solution)
+        
+        if pr_url:
+            self.github.comment_on_issue(
+                issue_number,
+                f"✅ **AI Agent**: Solution ready!\n\n"
+                f"**Solution:** {solution.get('solution_description', '')}\n\n"
+                f"**Pull Request:** {pr_url}"
+            )
+        else:
+            self.github.comment_on_issue(
+                issue_number,
+                f"❌ **AI Agent**: Failed to create PR"
+            )
+        
+        return {
+            "issue_number": issue_number,
+            "solution": solution,
+            "pr_url": pr_url,
+            "status": "completed" if pr_url else "failed"
+        }
