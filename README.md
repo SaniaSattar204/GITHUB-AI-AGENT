@@ -1,1 +1,50 @@
-VGhpcyBpcyBhIGNvcnJlY3RlZCBSRUFETUUgZmlsZS4KCiMgR2l0SHViIFJlcG9zaXRvcnkKQSByZXBvc2l0b3J5IGZvciBzaG93Y2FzaW5nIG15IHByb2plY3RzLg==
+\# GitHub AI Agent
+
+
+
+An AI-powered bot that automatically analyzes and solves GitHub issues.
+
+
+
+\## Features
+
+\- 🤖 AI-powered issue analysis
+
+\- 🔍 RAG-based code retrieval
+
+\- 📝 Automatic PR generation
+
+\- ✅ Test validation
+
+
+
+\## Setup
+
+1\. Clone the repository
+
+2\. Create virtual environment: `python -m venv venv`
+
+3\. Activate: `source venv/bin/activate` (or `venv\\Scripts\\activate` on Windows)
+
+4\. Install dependencies: `pip install -r requirements.txt`
+
+5\. Copy `.env.example` to `.env` and fill in your API keys
+
+6\. Run: `python src/main.py`
+
+
+
+\## Project Structure
+
+\- `src/agents/` - AI agents for different tasks
+
+\- `src/tools/` - GitHub and utility tools
+
+\- `src/retrieval/` - RAG and vector search
+
+\- `src/validation/` - Testing and validation
+
+\- `config/` - Configuration files
+
+\- `tests/` - Unit tests
+
